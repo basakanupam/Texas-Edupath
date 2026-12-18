@@ -1,0 +1,330 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum InstitutionType {
+  PUBLIC_UNIVERSITY
+  PRIVATE_NONPROFIT_UNIVERSITY
+  COMMUNITY_COLLEGE
+  TECHNICAL_COLLEGE
+  PRIVATE_FOR_PROFIT
+}
+
+enum OwnershipType {
+  PUBLIC
+  PRIVATE_NONPROFIT
+  PRIVATE_FOR_PROFIT
+}
+
+enum DegreeLevel {
+  CERTIFICATE
+  ASSOCIATE
+  BACHELOR
+  GRADUATE
+}
+
+enum CampusSetting {
+  CITY_LARGE
+  CITY_MIDSIZE
+  CITY_SMALL
+  SUBURB
+  TOWN
+  RURAL
+  UNKNOWN
+}
+
+enum ApplicationStatus {
+  RESEARCHING
+  PLANNING
+  IN_PROGRESS
+  SUBMITTED
+  ACCEPTED
+  WAITLISTED
+  DEFERRED
+  DECIDED
+}
+
+enum RecommendationCategory {
+  BEST_MATCH
+  BEST_VALUE
+  ACADEMIC_ASPIRATION
+  ADDITIONAL_OPTION
+}
+
+model DataSource {
+  id               String        @id @default(cuid())
+  code             String        @unique
+  name             String
+  publisher        String
+  baseUrl          String
+  documentationUrl String
+  reportingYear    String
+  lastSyncedAt     DateTime      @default(now())
+  notes            String?
+  universities     University[]
+  scholarships     Scholarship[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model University {
+  id               String            @id @default(cuid())
+  unitId           Int               @unique // IPEDS UNITID (authoritative deduplication key)
+  opeId            String?
+  slug             String            @unique
+  name             String
+  alias            String?
+  city             String
+  state            String            @default("TX")
+  zip              String?
+  region           String
+  latitude         Float?
+  longitude        Float?
+  institutionType  InstitutionType
+  ownership        OwnershipType
+  highestDegree    DegreeLevel
+  predominantDeg   DegreeLevel
+  campusSetting    CampusSetting     @default(UNKNOWN)
+  campusSize       String            @default("Unknown") // Small | Medium | Large | Very Large
+  websiteUrl       String?
+  admissionsUrl    String?
+  financialAidUrl  String?
+  netPriceCalcUrl  String?
+  housingAvailable Boolean?
+  openAdmissions   Boolean?
+  testPolicy       String?           // e.g. "Test-Optional", "Required", "Open Admission", "Not available"
+  applicationDeadline String?
+  isFeatured       Boolean           @default(false)
+  overview         String?
+  dataSourceId     String?
+  dataSource       DataSource?       @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  reportingYear    String
+  refreshedAt      DateTime          @default(now())
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  metrics          UniversityMetrics?
+  costs            UniversityCosts?
+  programs         AcademicProgram[]
+  savedBy          SavedUniversity[]
+  recommendations  Recommendation[]
+  scholarships     Scholarship[]
+  applications     Application[]
+
+  @@index([city])
+  @@index([region])
+  @@index([institutionType])
+  @@index([ownership])
+  @@index([isFeatured])
+}
+
+model UniversityMetrics {
+  id                   String     @id @default(cuid())
+  universityId         String     @unique
+  university           University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  acceptanceRate       Float?     // 0.0 - 1.0
+  satReading25         Int?
+  satReading75         Int?
+  satMath25            Int?
+  satMath75            Int?
+  satAverage           Int?
+  actComposite25       Int?
+  actComposite75       Int?
+  actMidpoint          Int?
+  graduationRate6Yr    Float?     // 0.0 - 1.0 (IPEDS 150% normal time)
+  graduationRate4Yr    Float?     // 0.0 - 1.0
+  retentionRate        Float?     // 0.0 - 1.0
+  studentFacultyRatio  Float?
+  totalEnrollment      Int?
+  undergradEnrollment  Int?
+  gradEnrollment       Int?
+  percentPell          Float?     // 0.0 - 1.0
+  percentFederalLoan   Float?     // 0.0 - 1.0
+  medianEarnings6Yr    Int?       // USD
+  medianEarnings10Yr   Int?       // USD
+  medianDebt           Int?       // USD
+  repaymentRate3Yr     Float?     // 0.0 - 1.0
+  reportingYear        String
+  sourceUrl            String
+  refreshedAt          DateTime   @default(now())
+
+  @@index([acceptanceRate])
+  @@index([graduationRate6Yr])
+  @@index([undergradEnrollment])
+}
+
+model UniversityCosts {
+  id                          String     @id @default(cuid())
+  universityId                String     @unique
+  university                  University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  tuitionInState              Int?       // Annual tuition & required fees (in-state)
+  tuitionOutOfState           Int?       // Annual tuition & required fees (out-of-state)
+  booksAndSupplies            Int?
+  roomAndBoardOnCampus        Int?
+  roomAndBoardOffCampus       Int?
+  otherExpensesOnCampus       Int?
+  totalCostInStateOnCampus    Int?       // Official COA academic year
+  totalCostOutOfStateOnCampus Int?
+  avgNetPriceOverall          Int?       // Average net price (Title IV recipients)
+  avgNetPrice0To30k           Int?
+  avgNetPrice30To48k          Int?
+  avgNetPrice48To75k          Int?
+  avgNetPrice75To110k         Int?
+  avgNetPrice110kPlus         Int?
+  percentReceivingAid         Float?
+  reportingYear               String
+  sourceUrl                   String
+  refreshedAt                 DateTime   @default(now())
+
+  @@index([tuitionInState])
+  @@index([avgNetPriceOverall])
+}
+
+model AcademicProgram {
+  id             String     @id @default(cuid())
+  universityId   String
+  university     University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  cipCode        String
+  programName    String
+  category       String     // Normalized major family (e.g. Computer Science, Engineering, Business)
+  degreeLevel    String     // Associate, Bachelor's, Master's, Certificate
+  shareOfDegrees Float?     // 0.0 - 1.0 share of conferred degrees
+  reportingYear  String
+  sourceUrl      String
+
+  @@index([universityId])
+  @@index([category])
+  @@index([cipCode])
+}
+
+model Student {
+  id                  String              @id @default(cuid())
+  authUserId          String              @unique // Supabase Auth UID or local secure auth UID
+  email               String              @unique
+  displayName         String?
+  gradeLevel          String?             // 9th, 10th, 11th, 12th, Transfer, Parent/Counselor
+  graduationYear      Int?
+  texasResident       Boolean             @default(true)
+  zipCode             String?
+  // Sensitive academic profile fields: never exposed in public endpoints or shared comparison links
+  gpa                 Float?
+  gpaScale            Float?              @default(4.0)
+  satScore            Int?
+  actScore            Int?
+  classRankPercentile Float?              // e.g. 10 = Top 10% (relevant for Texas Top 10% Rule)
+  privacyConsentAt    DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  preferences         StudentPreferences?
+  savedUniversities   SavedUniversity[]
+  recommendations     Recommendation[]
+  applications        Application[]
+}
+
+model StudentPreferences {
+  id                 String   @id @default(cuid())
+  studentId          String   @unique
+  student            Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  preferredMajors    String[] @default([])
+  careerInterests    String[] @default([])
+  annualBudget       Int?     // Annual total-cost budget in USD
+  needsFinancialAid  Boolean  @default(true)
+  preferredCities    String[] @default([])
+  preferredRegions   String[] @default([])
+  maxDistanceMiles   Int?
+  campusSizes        String[] @default([])
+  institutionTypes   String[] @default([])
+  campusSettings     String[] @default([])
+  housingPreference  String?  // On-Campus, Off-Campus, Commuter, Flexible
+  priorityWeights    Json?    // Custom normalized weights for deterministic scoring
+  updatedAt          DateTime @updatedAt
+}
+
+model SavedUniversity {
+  id           String     @id @default(cuid())
+  studentId    String
+  student      Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  universityId String
+  university   University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  notes        String?
+  tags         String[]   @default([])
+  createdAt    DateTime   @default(now())
+
+  @@unique([studentId, universityId])
+  @@index([studentId])
+}
+
+model Recommendation {
+  id               String                 @id @default(cuid())
+  studentId        String
+  student          Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  universityId     String
+  university       University             @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  overallScore     Float                  // 0 - 100 deterministic fit score (NOT admission probability)
+  category         RecommendationCategory
+  factorScores     Json                   // Per-factor 0-100 breakdown
+  reasons          String[]               @default([])
+  tradeoffs        String[]               @default([])
+  weightsUsed      Json
+  missingDataNotes String[]               @default([])
+  computedAt       DateTime               @default(now())
+
+  @@unique([studentId, universityId])
+  @@index([studentId, overallScore])
+}
+
+model Scholarship {
+  id                 String      @id @default(cuid())
+  slug               String      @unique
+  name               String
+  provider           String
+  universityId       String?
+  university         University? @relation(fields: [universityId], references: [id], onDelete: SetNull)
+  amountMin          Int?
+  amountMax          Int?
+  amountDisplay      String      // e.g. "Up to $5,387/year (2025-26 THECB)" or "Varies by need"
+  deadline           String      // e.g. "January 15 (Texas Priority Financial Aid Deadline)"
+  deadlineMonth      Int?        // 1-12 for filtering
+  eligibilitySummary String
+  residencyRequired  String      // "Texas Resident", "U.S. Citizen / Eligible Non-Citizen", "Any"
+  financialNeedBased Boolean     @default(false)
+  meritBased         Boolean     @default(false)
+  minGpa             Float?
+  eligibleMajors     String[]    @default([])
+  officialUrl        String
+  verifiedAt         DateTime
+  reportingYear      String
+  dataSourceId       String?
+  dataSource         DataSource? @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@index([universityId])
+  @@index([financialNeedBased])
+  @@index([meritBased])
+}
+
+model Application {
+  id           String            @id @default(cuid())
+  studentId    String
+  student      Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  universityId String
+  university   University        @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  status       ApplicationStatus @default(RESEARCHING)
+  deadlineDate DateTime?
+  deadlineType String?           // Priority, Early Action, Regular Decision, Rolling
+  notes        String?
+  checklist    Json?             // Array of { id, label, completed }
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@unique([studentId, universityId])
+  @@index([studentId, status])
+}
